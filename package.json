@@ -4,7 +4,9 @@
   "description": "Job application agent: finds roles that fit my CV and preferences daily, drafts tailored materials, tracks everything in Google Sheets, and helps submit applications. Runs on Claude Code; no API keys.",
   "scripts": {
     "fetch": "sh scripts/node.sh src/fetch.ts",
+    "shortlist": "sh scripts/node.sh src/shortlist.ts",
     "record": "sh scripts/node.sh src/record.ts",
+    "daily": "bash scripts/run-daily.sh",
     "apply": "sh scripts/node.sh src/apply.ts",
     "check": "sh scripts/node.sh src/check.ts",
     "bridge": "sh scripts/node.sh src/bridge-setup.ts",

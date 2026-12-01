@@ -20,7 +20,10 @@ export const search = {
   // Order matters: the first match is preferred as a job's primary place.
   locations: ["boston", "massachusetts", "new york", "nyc", "united states", "usa", "us", "north america"],
   limits: {
-    maxScoredPerRun: 50, // at most this many new jobs scored per day (keeps the run inside my Claude plan)
+    maxTriagedPerRun: 250, // new positions quick-screened per day (title, pay, place, requirements only)
+    maxPerCompanyPerRun: 15, // so one big board (e.g. 300 Anduril roles) can't fill the day
+    maxScoredPerRun: 50, // of those, the best this many get the full review (keeps the run inside my Claude plan)
+    minQuickFit: 40, // a quick-screen score below this is recorded as "Not a fit" without the full review
     maxTailoredPerRun: 5, // default; "Max applications per day" in Job Preferences overrides
     minFit: 70, // default; "Minimum fit score" in Job Preferences overrides
   },

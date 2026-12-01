@@ -5,6 +5,7 @@ import { STATE } from "./env.ts";
 import { factColumns, factsProblems, type Facts } from "./facts.ts";
 import type { RunInfo } from "./fetch.ts";
 import { createDoc } from "./google.ts";
+import type { Screened } from "./shortlist.ts";
 import { STATUS, appendRows, readTracker, type Row } from "./tracker.ts";
 import type { Job } from "./types.ts";
 
@@ -38,8 +39,12 @@ const read = <T>(file: string): T => JSON.parse(readFileSync(`${STATE}/${file}`,
 async function main() {
   if (!existsSync(`${STATE}/results.json`)) throw new Error(`No ${STATE}/results.json: nothing to record.`);
   const run = read<RunInfo>("run.json");
-  const jobs = new Map(read<Job[]>("candidates.json").map((j) => [j.id, j]));
+  const jobs = new Map([...(existsSync(`${STATE}/pool.json`) ? read<Job[]>("pool.json") : []), ...read<Job[]>("candidates.json")].map((j) => [j.id, j]));
   const results = read<Result[]>("results.json");
+  const screened = existsSync(`${STATE}/screened.json`) ? read<Screened[]>("screened.json") : [];
+  const restricted = existsSync(`${STATE}/restricted.json`) ? read<unknown[]>("restricted.json").length : 0;
+  const carried = existsSync(`${STATE}/carried.txt`) ? Number(readFileSync(`${STATE}/carried.txt`, "utf8")) : 0;
+  const backlog = existsSync(`${STATE}/backlog.txt`) ? Number(readFileSync(`${STATE}/backlog.txt`, "utf8")) : 0;
   const tracked = new Set((await readTracker(run.trackerId)).map((r) => r["Job ID"]));
   const problems: string[] = [];
 
@@ -84,6 +89,18 @@ async function main() {
     rows.push(row);
   }
 
+  // Quick-screen rejects: tracked so they aren't screened again, marked so they can be told apart.
+  for (const s of screened) {
+    const job = jobs.get(s.id);
+    if (!job || tracked.has(job.id)) continue;
+    rows.push({
+      "Job ID": job.id, Found: run.date, Company: job.company, Title: job.title, ...factColumns(undefined, job.location),
+      Fit: String(Math.round(s.quick_fit)), Status: STATUS.notAFit, "Why it fits": s.reason,
+      "Job URL": job.url, "Apply URL": job.applyUrl, "Last Update": run.date,
+      Notes: "Quick screen only (title, pay, place, requirements); no full review.",
+    });
+  }
+
   rows.sort((a, b) => Number(b.Fit ?? 0) - Number(a.Fit ?? 0));
   await appendRows(run.trackerId, rows);
   // Keep the run's files but stop a second `npm run record` from recording them again.
@@ -96,7 +113,9 @@ async function main() {
   const allProblems = [...fetchProblems, ...problems].filter(Boolean);
   const summary = [
     `## Job agent: ${run.date}`,
-    `${rows.length} new jobs scored, ${shortlisted.length} shortlisted (fit >= ${run.minFit}), ${ready.length} prepared for review, ${possible.length} possible fits (${POSSIBLE_FIT}-${run.minFit - 1}).`,
+    `${screened.length + results.length} new positions quick-screened, ${results.length} fully reviewed; ` +
+      `${restricted} skipped (need US citizenship, green card or clearance); ${carried + backlog} waiting for later runs.`,
+    `${rows.length} recorded, ${shortlisted.length} shortlisted (fit >= ${run.minFit}), ${ready.length} prepared for review, ${possible.length} possible fits (${POSSIBLE_FIT}-${run.minFit - 1}).`,
     ...ready.map((r) => `- **${r.Company}**: ${r.Title} (fit ${r.Fit}): ${r.Materials}`),
     ...(allProblems.length ? ["", "### Problems", ...allProblems.map((e) => `- ${e}`)] : []),
   ].join("\n");

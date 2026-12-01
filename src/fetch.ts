@@ -1,8 +1,10 @@
-// Step 1 of the daily run: pulls my profile from Drive and the new jobs to evaluate into .state/.
-// Claude Code then scores them (see .claude/commands/daily.md) and `npm run record` writes the results back.
+// Step 1 of the daily run (scripts/run-daily.sh): pulls my profile from Drive and the new jobs into .state/.
+// Then: Claude quick-screens the pool (.claude/commands/triage.md), `npm run shortlist` picks the best for a full
+// review, Claude scores those (.claude/commands/daily.md) and `npm run record` writes everything back.
 // Usage: npm run fetch [-- --dry-run]
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { STATE } from "./env.ts";
+import { restriction } from "./eligibility.ts";
 import { passesPrefilter, search } from "./filter.ts";
 import { loadCompanies, loadProfile, loadTargets } from "./profile.ts";
 import { fetchBoard, fetchJobUrl } from "./sources.ts";
@@ -58,12 +60,23 @@ async function main() {
     if (!kept) byRole.set(k, { ...j });
     else if (j.location && !kept.location.includes(j.location)) kept.location = [kept.location, j.location].filter(Boolean).join(" / ");
   }
-  const candidates = [...byRole.values()].slice(0, search.limits.maxScoredPerRun);
+  // Hard rule: jobs that need US citizenship, a green card, U.S. person status or a clearance are never a fit.
+  const restricted: (Job & { restriction: string; quote: string })[] = [];
+  const eligible: Job[] = [];
+  for (const j of byRole.values()) {
+    const r = restriction(`${j.title}\n${j.description}`);
+    if (r) restricted.push({ ...j, description: "", restriction: r.reason, quote: r.quote });
+    else eligible.push(j);
+  }
+  const pool = spread(eligible, search.limits.maxPerCompanyPerRun).slice(0, search.limits.maxTriagedPerRun);
+  const backlog = eligible.length - pool.length;
 
-  console.log(`${companies.length} companies, ${boardJobs.length} open jobs, ${targetJobs.length} listed positions -> ${candidates.length} new to score`);
+  console.log(`${companies.length} companies, ${boardJobs.length} open jobs, ${targetJobs.length} listed positions -> ` +
+    `${byRole.size} new positions: ${restricted.length} need US citizenship/green card/clearance (skipped), ` +
+    `${pool.length} to quick-screen today, ${backlog} waiting for later runs`);
   for (const e of errors) console.log(`  problem: ${e}`);
   if (dryRun) {
-    for (const j of candidates) console.log(`  would score: ${j.company} | ${j.title} | ${j.location}`);
+    for (const j of pool) console.log(`  would screen: ${j.company} | ${j.title} | ${j.location}`);
     return;
   }
 
@@ -84,13 +97,33 @@ async function main() {
     applicationsFolderId: profile.applicationsFolderId,
   };
   writeFileSync(`${STATE}/run.json`, JSON.stringify(run, null, 2));
-  writeFileSync(`${STATE}/candidates.json`, JSON.stringify(
-    candidates.map((j) => ({ ...j, description: j.description.slice(0, 15000) })),
-    null,
-    2,
-  ));
+  writeFileSync(`${STATE}/pool.json`, JSON.stringify(pool.map((j) => ({ ...j, description: j.description.slice(0, 15000) }))));
+  // What Claude reads for the quick screen: the facts plus the part of the posting that states requirements.
+  writeFileSync(`${STATE}/triage.json`, JSON.stringify(pool.map((j) => ({
+    id: j.id, company: j.company, title: j.title, location: j.location, workplace: j.workplace,
+    pay: j.compensation, requirements: requirements(j.description),
+  })), null, 1));
+  writeFileSync(`${STATE}/restricted.json`, JSON.stringify(restricted, null, 2));
+  writeFileSync(`${STATE}/backlog.txt`, String(backlog));
   if (errors.length) writeFileSync(`${STATE}/fetch-problems.txt`, errors.join("\n"));
-  console.log(`Wrote ${STATE}/candidates.json and ${STATE}/profile/. Minimum fit ${run.minFit}, up to ${run.maxTailored} to prepare.`);
+  console.log(`Wrote ${STATE}/triage.json and ${STATE}/profile/. Minimum fit ${run.minFit}, up to ${run.maxTailored} to prepare.`);
+}
+
+/** Newest first, at most `cap` per company, interleaved so one big board can't fill the day. */
+function spread(jobs: Job[], cap: number): Job[] {
+  const byCompany = new Map<string, Job[]>();
+  for (const j of jobs) byCompany.set(j.company, [...(byCompany.get(j.company) ?? []), j]);
+  const queues = [...byCompany.values()].map((q) => q.slice(0, cap));
+  const out: Job[] = [];
+  for (let i = 0; queues.some((q) => i < q.length); i++) for (const q of queues) if (i < q.length) out.push(q[i]);
+  return out;
+}
+
+/** About 900 characters of a posting, taken from its requirements section when it has one (not the company intro). */
+function requirements(text: string): string {
+  const at = text.search(/\n[^\n]{0,40}(requirements|qualifications|what you('|’)ll bring|you (have|bring|are)|about you|you might be|what we('|’)re looking for|what you need)/i);
+  const from = at > 0 ? at : 0;
+  return text.slice(from, from + 900).replace(/\s+/g, " ").trim();
 }
 
 main().catch((e) => {

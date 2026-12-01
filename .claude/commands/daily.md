@@ -1,5 +1,5 @@
 ---
-description: Daily job-agent run - fetch new jobs, score them against my profile, find hiring managers, draft materials, record to the tracker
+description: Daily job-agent run, full review - score the shortlisted jobs against my profile, find hiring managers, draft materials, record to the tracker
 ---
 
 You are running my daily job search. Work through the steps in order without asking me anything: this usually runs unattended. If a step fails, say what failed in the final summary and stop rather than improvising around it.
@@ -10,15 +10,16 @@ You are running my daily job search. Work through the steps in order without ask
 - Never contact anyone, never submit an application, never log in to LinkedIn or fetch linkedin.com pages. Hiring managers are found through web search results only.
 - Write in plain, confident, specific language. No buzzwords and no flattery of the company.
 - Never ask me for STAR stories or other prepared stories. For behavioral questions, draw on the achievements in my CV and LinkedIn as they are.
+- **Work authorization:** I am not a US citizen or green card holder; I don't need visa sponsorship. A job that requires US citizenship, permanent residency, "U.S. person" status or a security clearance (including "able to obtain one") is a deal-breaker: fit at most 30, recommendation `skip`. A clearance that is only "preferred" or "a plus" is a gap, not a deal-breaker.
 
-## 1. Fetch
+## 1. Inputs
 
-Run `npm run fetch`. It writes:
+`scripts/run-daily.sh` has already run the earlier steps: `npm run fetch` (new positions, minus those needing citizenship, a green card or a clearance), the quick screen (`/triage`) and `npm run shortlist`. They wrote:
 - `.state/profile/`: `CV.pdf` (or `CV.txt`), `LinkedIn.pdf` (if present), `about-me.txt`, `job-preferences.txt`
-- `.state/candidates.json`: the new jobs to evaluate
-- `.state/run.json`: `minFit` and `maxTailored` for today
+- `.state/candidates.json`: the shortlisted jobs to review in full
+- `.state/run.json`: today's `date`, `minFit` and `maxTailored`
 
-If it reports 0 new jobs, say so and stop. Otherwise read every file in `.state/profile/` and `.state/run.json`.
+If `.state/run.json` isn't dated today or `.state/candidates.json` is missing, say so and stop. If `candidates.json` is an empty array, write `.state/results.json` containing `[]` and go straight to step 4 (the recorder still logs the quick-screen results). Otherwise read every file in `.state/profile/` and `.state/run.json`.
 
 ## 2. Score every candidate
 

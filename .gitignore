@@ -13,3 +13,4 @@ workers/market-db/logs/
 workers/market-db/dashboard.html
 workers/market-db/report.md
 __pycache__/
+.state.lock/
